@@ -136,7 +136,7 @@ make -j$(nproc)
 ```
 
 `Makefile` 은 표준 PSPSDK `build.mak` 을 사용합니다 (`BUILD_PRX=1`, `TARGET=trevor-pet-psp`,
-`PSP_EBOOT_TITLE=TREVOR PET PSP`, `LIBS=-lpspaudio`, `-std=gnu99 -O2 -Wall -Wextra`).
+`PSP_EBOOT_TITLE=TREVOR PET PSP`, `LIBS=-lpspaudio`, `-std=gnu17 -O2 -Wall -Wextra`).
 
 ---
 
@@ -146,7 +146,7 @@ ROM과 **같은** `source/game.c` · `source/gfx.c` · `source/psp_compositor.h`
 
 ```bash
 mkdir -p shots build
-zig cc -std=gnu99 -O2 -Wall -Wextra -Werror -o build/psp_preview tools/psp_preview.c source/game.c source/gfx.c
+zig cc -std=gnu17 -O2 -Wall -Wextra -Werror -o build/psp_preview tools/psp_preview.c source/game.c source/gfx.c
 ./build/psp_preview shots          # 480x272 PPM 25장 + 채널/프레임 셀프테스트
 python3 tools/ppm2png.py shots     # shots/*.ppm -> shots/*.png (1:1, Pillow)
 python3 tools/make_icons.py shots .  # ICON0.PNG / PIC1.PNG + docs/screenshots
@@ -159,9 +159,9 @@ python3 tools/make_icons.py shots .  # ICON0.PNG / PIC1.PNG + docs/screenshots
 **실제 파일 I/O(`trevor_pet.sav`)** 까지 검증합니다.
 
 ```bash
-zig cc -std=gnu99 -O2 -Wall -Wextra -Werror -DPSP_HOST_TEST -Dmain=psp_main \
+zig cc -std=gnu17 -O2 -Wall -Wextra -Werror -DPSP_HOST_TEST -Dmain=psp_main \
         -I tools/psp_stub -c source/main_psp.c -o build/main_psp_host.o
-zig cc -std=gnu99 -O2 -Wall -Wextra -Werror -I tools/psp_stub \
+zig cc -std=gnu17 -O2 -Wall -Wextra -Werror -I tools/psp_stub \
         tools/psp_stub/psp_runtime.c build/main_psp_host.o source/game.c source/gfx.c \
         -o build/psp_host_test -lpthread
 mkdir -p build/host && cd build/host && ../psp_host_test .
@@ -171,7 +171,7 @@ mkdir -p build/host && cd build/host && ../psp_host_test .
 
 ### 검증 결과 (이 저장소에서 실제로 실행)
 
-- **호스트 컴파일**: `game.c` · `gfx.c` · `psp_preview.c` · `main_psp.c` 모두 `-std=gnu99 -O2 -Wall -Wextra -Werror` 경고 0
+- **호스트 컴파일**: `game.c` · `gfx.c` · `psp_preview.c` · `main_psp.c` 모두 `-std=gnu17 -O2 -Wall -Wextra -Werror` 경고 0
 - **채널 셀프테스트**: `PSP_RGB(255,0,0) == 0xFF0000FF` (메모리 바이트 `FF 00 00 FF`), `PSP_RGB(0,0,255) == 0xFFFF0000` — R/B 스왑 없음
 - **프레임 셀프테스트**: 금색 구분선(44행)이 `RGB(255,206,64)` 로 정확히 출력
 - **버튼 전체 경로**: 타이틀 → 알 부화 → 밥/쓰담/청소 → PLAY 픽커(CATCH!) → KID 진화 → 잠자기 → PRO →

@@ -8,7 +8,7 @@
 TARGET   := trevor-pet-psp
 OBJS     := source/main_psp.o source/game.o source/gfx.o
 
-CFLAGS   := -O2 -G0 -std=gnu99 -Wall -Wextra
+CFLAGS   := -O2 -G0 -std=gnu17 -Wall -Wextra
 CXXFLAGS := $(CFLAGS) -fno-exceptions -fno-rtti
 ASFLAGS  := $(CFLAGS)
 
