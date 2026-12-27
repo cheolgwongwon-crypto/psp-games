@@ -1,0 +1,17 @@
+# PSPSDK build outputs
+build/
+*.o
+*.elf
+*.prx
+*.map
+PARAM.SFO
+EBOOT.PBP
+EBOOT.PBP.sha256
+
+# host preview / test outputs
+shots/*.ppm
+shots/*.raw
+shots/*.wav
+*.ppm
+*.raw
+__pycache__/
