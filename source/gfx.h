@@ -47,9 +47,18 @@ void gfx_text_center(uint16_t *fb, int cx, int y, const char *s, uint16_t col, i
 void gfx_text_center_shadow(uint16_t *fb, int cx, int y, const char *s, uint16_t col, uint16_t shadow, int scale);
 void gfx_text_right(uint16_t *fb, int xr, int y, const char *s, uint16_t col, int scale);
 
+/* Korean Johab (조합형) engine helpers (see font_kr.h).  gfx_text() accepts
+ * UTF-8: ASCII 0x20..0x7E uses the classic 5x7 font, every modern Hangul
+ * syllable U+AC00..U+D7A3 is decomposed into cho x jung x jong and drawn by
+ * OR-compositing the 10x10 masks, plus standalone ㅌ (U+314C) and · (U+00B7). */
+int  gfx_kr_compose(uint32_t cp, uint16_t rows[10]);   /* 1 = Hangul syllable composed */
+int  gfx_glyph_exists(uint32_t cp);                     /* 1 = drawable by gfx_text */
+int  gfx_utf8_count(const char *s);                     /* number of code points */
+
 /* tiny string/number helpers (no stdio needed). All target buffers are
- * fixed 48-byte local char arrays; helpers always keep them terminated. */
-#define SBUF_CAP 48
+ * sized SBUF_CAP (128 bytes) local char arrays; helpers always keep them
+ * terminated and never split a UTF-8 sequence. */
+#define SBUF_CAP 128
 int  str_len(const char *s);
 void str_copy(char *dst, const char *src);
 void str_cat(char *dst, const char *src);

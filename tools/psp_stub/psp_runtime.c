@@ -12,7 +12,7 @@
  *     callback (exactly like pressing HOME) and verifies that the main loop
  *     stops, the audio channel is released and sceKernelExitGame() is called
  *   - trevor_pet.sav is written into the process cwd by main_psp.c itself,
- *     so the run also checks the real Memory Stick save file (TRVP v1, 126 B)
+ *     so the run also checks the real Memory Stick save file (TRVP v3, 336 B)
  *   - sceAudioOutputPannedBlocking records peak/RMS stats and the first
  *     seconds of PCM so the synth output can be inspected
  *
@@ -385,12 +385,12 @@ int main(int argc, char **argv)
 
     /* the real save file written by main_psp.c into the cwd */
     {
-        unsigned char sav[256];
+        unsigned char sav[512];
         size_t sn = 0;
         FILE *sf = fopen("trevor_pet.sav", "rb");
         if (sf) { sn = fread(sav, 1, sizeof sav, sf); fclose(sf); }
-        printf("save file          : trevor_pet.sav %zu bytes, magic %.4s (expect 126, TRVP)\n",
-               sn, sn >= 4 ? (const char *)sav : "----");
+        printf("save file          : trevor_pet.sav %zu bytes, magic %.4s ver %u (expect 336, TRVP v3)\n",
+               sn, sn >= 4 ? (const char *)sav : "----", sn > 4 ? (unsigned)sav[4] : 0u);
 
 #define CHECK(cond, msg) do { int _c = (cond) ? 1 : 0; printf("  [%s] %s\n", _c ? "PASS" : "FAIL", msg); if (!_c) ok = 0; } while (0)
         CHECK(rc == 0, "main() returned 0");
@@ -403,8 +403,8 @@ int main(int argc, char **argv)
         CHECK(g_audio_bufs > 50, "audio thread fed sceAudioOutputPannedBlocking");
         CHECK(g_audio_released == 1, "audio channel released on exit");
         CHECK(g_audio_peak > 1000 && g_audio_peak <= 32767, "synth produced audible, non-clipping PCM");
-        CHECK(sn == 126 && sav[0] == 'T' && sav[1] == 'R' && sav[2] == 'V' && sav[3] == 'P',
-              "Memory Stick save written by main_psp.c (trevor_pet.sav, TRVP v1, 126 bytes)");
+        CHECK(sn == 336 && sav[0] == 'T' && sav[1] == 'R' && sav[2] == 'V' && sav[3] == 'P' && sav[4] == 3,
+              "Memory Stick save written by main_psp.c (trevor_pet.sav, TRVP v3, 336 bytes)");
 #undef CHECK
     }
 

@@ -236,12 +236,111 @@ void gfx_round_gradient(uint16_t *fb, int x, int y, int w, int h, int r, uint16_
 
 /* ------------------------------------------------------------------- text */
 
-int gfx_text_width(const char *s, int scale)
+#include "font_kr.h"
+
+/* ---- tiny UTF-8 decoder -------------------------------------------------
+ * Valid 1..4 byte sequences are decoded to their code point.  A malformed
+ * byte is consumed alone and reported as '?' so the renderer never stops. */
+static int utf8_next(const char **pp)
 {
-    int n = str_len(s);
-    if (n <= 0) return 0;
-    return n * 6 * scale - scale;
+    const unsigned char *p = (const unsigned char *)*pp;
+    int cp, len, i;
+
+    if (p[0] < 0x80u) {
+        *pp += 1;
+        return (int)p[0];
+    }
+    if ((p[0] & 0xE0u) == 0xC0u && (p[1] & 0xC0u) == 0x80u) {
+        cp = ((p[0] & 0x1Fu) << 6) | (p[1] & 0x3Fu);
+        len = 2;
+    } else if ((p[0] & 0xF0u) == 0xE0u && (p[1] & 0xC0u) == 0x80u &&
+               (p[2] & 0xC0u) == 0x80u) {
+        cp = ((p[0] & 0x0Fu) << 12) | ((p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu);
+        len = 3;
+    } else if ((p[0] & 0xF8u) == 0xF0u && (p[1] & 0xC0u) == 0x80u &&
+               (p[2] & 0xC0u) == 0x80u && (p[3] & 0xC0u) == 0x80u) {
+        cp = ((p[0] & 0x07u) << 18) | ((p[1] & 0x3Fu) << 12) |
+             ((p[2] & 0x3Fu) << 6) | (p[3] & 0x3Fu);
+        len = 4;
+    } else {
+        *pp += 1;
+        return '?';
+    }
+    (void)i;
+    *pp += len;
+    return cp;
 }
+
+/* ---- Johab Hangul composition (all 11,172 modern syllables) ------------
+ * U+AC00..U+D7A3 -> (cho 0..18, jung 0..20, jong 0..27); the vowel picks a
+ * layout orientation (0 vertical, 1 horizontal, 2 compound) and whether a
+ * final consonant exists compresses the upper part to leave the jong zone.
+ * The composed glyph is simply cho_rows | jung_rows | jong_rows. */
+int gfx_kr_compose(uint32_t cp, uint16_t rows[10])
+{
+    int s, cho, jung, jong, wj, orient, sub, style, y;
+    const uint16_t *a, *b, *c;
+
+    if (cp < 0xAC00u || cp > 0xD7A3u) return 0;
+    s = (int)(cp - 0xAC00u);
+    cho = s / 588;
+    jung = (s % 588) / 28;
+    jong = s % 28;
+    wj = jong ? 1 : 0;
+
+    switch (jung) {
+        case 0:  orient = 0; sub = 0; break;  /* ㅏ */
+        case 1:  orient = 0; sub = 1; break;  /* ㅐ */
+        case 2:  orient = 0; sub = 2; break;  /* ㅑ */
+        case 3:  orient = 0; sub = 3; break;  /* ㅒ */
+        case 4:  orient = 0; sub = 4; break;  /* ㅓ */
+        case 5:  orient = 0; sub = 5; break;  /* ㅔ */
+        case 6:  orient = 0; sub = 6; break;  /* ㅕ */
+        case 7:  orient = 0; sub = 7; break;  /* ㅖ */
+        case 20: orient = 0; sub = 8; break;  /* ㅣ */
+        case 8:  orient = 1; sub = 0; break;  /* ㅗ */
+        case 12: orient = 1; sub = 1; break;  /* ㅛ */
+        case 13: orient = 1; sub = 2; break;  /* ㅜ */
+        case 17: orient = 1; sub = 3; break;  /* ㅠ */
+        case 18: orient = 1; sub = 4; break;  /* ㅡ */
+        case 9:  orient = 2; sub = 0; break;  /* ㅘ */
+        case 10: orient = 2; sub = 1; break;  /* ㅙ */
+        case 11: orient = 2; sub = 2; break;  /* ㅚ */
+        case 14: orient = 2; sub = 3; break;  /* ㅝ */
+        case 15: orient = 2; sub = 4; break;  /* ㅞ */
+        case 16: orient = 2; sub = 5; break;  /* ㅟ */
+        default: orient = 2; sub = 6; break;  /* ㅢ */
+    }
+    style = orient * 2 + wj;
+    a = kr_cho[style][cho];
+    if (orient == 0)      b = kr_jung_v[wj][sub];
+    else if (orient == 1) b = kr_jung_h[wj][sub];
+    else                  b = kr_jung_c[wj][sub];
+    c = jong ? kr_jong[jong - 1] : 0;
+    for (y = 0; y < 10; y++)
+        rows[y] = (uint16_t)(a[y] | b[y] | (c ? c[y] : 0));
+    return 1;
+}
+
+int gfx_glyph_exists(uint32_t cp)
+{
+    if (cp >= 0x20u && cp <= 0x7Eu) return 1;
+    if (cp >= 0xAC00u && cp <= 0xD7A3u) return 1;
+    if (cp == 0x314Cu || cp == 0x00B7u) return 1;
+    return 0;
+}
+
+int gfx_utf8_count(const char *s)
+{
+    int n = 0;
+    while (*s) {
+        (void)utf8_next(&s);
+        n++;
+    }
+    return n;
+}
+
+/* ---- glyph blitting ----------------------------------------------------- */
 
 static void glyph_draw(uint16_t *fb, int x, int y, char c, uint16_t col, int s)
 {
@@ -263,13 +362,77 @@ static void glyph_draw(uint16_t *fb, int x, int y, char c, uint16_t col, int s)
     }
 }
 
+/* draw a 10x10 Johab mask: top-left at (x, ytop), each bit scaled to s x s.
+ * Hangul glyphs are placed at ytop = y - 3*s so their baseline (row 9 of the
+ * 10x10 box) lands on the same row as the 5x7 ASCII baseline (row 6). */
+static void mask10_draw(uint16_t *fb, int x, int ytop, const uint16_t rows[10],
+                        uint16_t col, int s)
+{
+    int rx, ry;
+    for (ry = 0; ry < 10; ry++) {
+        uint16_t bits = rows[ry];
+        if (!bits) continue;
+        for (rx = 0; rx < 10; rx++) {
+            if (bits & (1u << rx)) {
+                int px = x + rx * s, py = ytop + ry * s;
+                if (s == 1) gfx_pixel(fb, px, py, col);
+                else gfx_fill_rect(fb, px, py, s, s, col);
+            }
+        }
+    }
+}
+
+static int cp_advance(int cp, int scale)
+{
+    if (cp >= 0x20 && cp <= 0x7E) return 6 * scale;
+    if (cp >= 0xAC00 && cp <= 0xD7A3) return KR_GLYPH_ADV * scale;
+    if (cp == 0x314C || cp == 0x00B7) return KR_GLYPH_ADV * scale;
+    return 6 * scale; /* unknown -> '?' fallback */
+}
+
+static void cp_draw(uint16_t *fb, int x, int y, int cp, uint16_t col, int s)
+{
+    if (cp >= 0x20 && cp <= 0x7E) {
+        glyph_draw(fb, x, y, (char)cp, col, s);
+        return;
+    }
+    if (cp >= 0xAC00 && cp <= 0xD7A3) {
+        uint16_t rows[10];
+        gfx_kr_compose((uint32_t)cp, rows);
+        mask10_draw(fb, x, y - 3 * s, rows, col, s);
+        return;
+    }
+    if (cp == 0x314C) {
+        mask10_draw(fb, x, y - 3 * s, kr_jamo_tieut, col, s);
+        return;
+    }
+    if (cp == 0x00B7) {
+        mask10_draw(fb, x, y - 3 * s, kr_middot, col, s);
+        return;
+    }
+    glyph_draw(fb, x, y, '?', col, s); /* never shows a tofu box */
+}
+
+int gfx_text_width(const char *s, int scale)
+{
+    int total = 0, n = 0;
+    if (scale < 1) scale = 1;
+    while (*s) {
+        int cp = utf8_next(&s);
+        total += cp_advance(cp, scale);
+        n++;
+    }
+    if (n <= 0) return 0;
+    return total - scale;
+}
+
 void gfx_text(uint16_t *fb, int x, int y, const char *s, uint16_t col, int scale)
 {
     if (scale < 1) scale = 1;
     while (*s) {
-        glyph_draw(fb, x, y, *s, col, scale);
-        x += 6 * scale;
-        s++;
+        int cp = utf8_next(&s);
+        cp_draw(fb, x, y, cp, col, scale);
+        x += cp_advance(cp, scale);
     }
 }
 
@@ -307,18 +470,42 @@ int str_len(const char *s)
     return n;
 }
 
+/* byte length of the UTF-8 sequence starting at s (1 for malformed) */
+static int utf8_seq_bytes(const char *s)
+{
+    const unsigned char c = (unsigned char)s[0];
+    int len, i;
+    if (c < 0x80u) return 1;
+    if ((c & 0xE0u) == 0xC0u) len = 2;
+    else if ((c & 0xF0u) == 0xE0u) len = 3;
+    else if ((c & 0xF8u) == 0xF0u) len = 4;
+    else return 1;
+    for (i = 1; i < len; i++) {
+        if ((s[i] & 0xC0u) != 0x80u) return 1; /* truncated sequence */
+    }
+    return len;
+}
+
+/* copy whole UTF-8 sequences only: never cuts a Korean glyph in half */
 void str_copy(char *dst, const char *src)
 {
-    int i = 0;
-    while (src[i] && i < SBUF_CAP - 1) { dst[i] = src[i]; i++; }
-    dst[i] = 0;
+    int n = 0;
+    while (*src && n < SBUF_CAP - 1) {
+        int len = utf8_seq_bytes(src);
+        if (n + len > SBUF_CAP - 1) break;
+        while (len--) dst[n++] = *src++;
+    }
+    dst[n] = 0;
 }
 
 void str_cat(char *dst, const char *src)
 {
     int n = str_len(dst);
-    int i = 0;
-    while (src[i] && n < SBUF_CAP - 1) { dst[n++] = src[i++]; }
+    while (*src && n < SBUF_CAP - 1) {
+        int len = utf8_seq_bytes(src);
+        if (n + len > SBUF_CAP - 1) break;
+        while (len--) dst[n++] = *src++;
+    }
     dst[n] = 0;
 }
 

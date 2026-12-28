@@ -1,9 +1,10 @@
 /*
- * psp_compositor.h - TREVOR PET PSP 480x272 widescreen compositor (portable)
+ * psp_compositor.h - TREVOR PET PSP v1.4.0 480x272 widescreen compositor (portable)
  *
  * Takes the two 256x192 RGB555 framebuffers produced by game.c (the NDS
- * portable renderer shared byte-for-byte with TREVOR PET DS v1.1.0) and
- * composes one complete PSP frame as 32-bit RGBA8888 pixels:
+ * portable renderer shared byte-for-byte with TREVOR PET DS v1.4.0 Korean
+ * Edition, Johab Hangul 11,172 syllables) and composes one complete PSP
+ * frame as 32-bit RGBA8888 pixels:
  *
  *     PSP 8888 framebuffer layout = 0xAABBGGRR (little-endian word)
  *     i.e. in memory: byte 0 = R, byte 1 = G, byte 2 = B, byte 3 = A.
@@ -52,6 +53,7 @@
 #define PSP_OVL_SHOP   1
 #define PSP_OVL_STATS  2
 #define PSP_OVL_PICKER 3
+#define PSP_OVL_NAME   4
 
 typedef struct {
     int state;       /* GameState: ST_TITLE / ST_ROOM / ST_PLAY */
@@ -61,11 +63,17 @@ typedef struct {
     int sound_on;    /* 1 = sound on, 0 = muted */
     int overlay;     /* PSP_OVL_* room popup currently open */
     int gift_active; /* 1 while the floating GIFT! is drifting in the attic */
-    int play_pick;   /* picker: 0 = CATCH!, 1 = JUMP! */
-    int mg_mode;     /* mini-game: MG_MODE_CATCH / MG_MODE_JUMP */
+    int play_pick;   /* picker: 0..MG_MODE_COUNT-1 */
+    int mg_mode;     /* mini-game: MG_MODE_CATCH .. MG_MODE_RPS */
     int mg_phase;    /* mini-game: MG_PHASE_COUNT / RUN / RESULT */
     int save_loaded; /* 1 = a valid save is waiting behind the title screen */
     int save_toast_t;/* >0 while the SAVED! toast is on screen */
+    /* v1.4.0 additions */
+    int stats_page;  /* 0 상태 / 1 업적 / 2 도감 / 3 앱 */
+    int name_mode;   /* 0 = finished product name, 1 = owner name */
+    int app_unclaimed; /* coins waiting in the app gallery */
+    int secret_form; /* SecretForm shown on Trevor (0 none) */
+    int sleeping;    /* 1 while the attic is in night/sleep mode */
 } PspHud;
 
 /* ------------------------------------------------------------------ palette */
@@ -414,18 +422,27 @@ static inline void psp_compose(uint32_t *dst, const uint16_t *top_fb, const uint
         { "D-PAD", C_BTN_GRAY,  "CARD" },
         { "X",     C_BTN_BLUE,  "BUY / USE" },
         { "L / R", C_BTN_GREEN, "TAB" },
+        { "SQR/TRI", C_BTN_GREEN, "ACC PAGE" },
         { "O",     C_BTN_RED,   "CLOSE" }
     };
     static const PcLegend l_stats[] = {
-        { "TRIANGLE", C_BTN_BLUE,  "SAVE" },
-        { "SQUARE",   C_BTN_RED,   "RESET" },
-        { "L / R",    C_BTN_GREEN, "SHOP" },
-        { "O",        C_BTN_GRAY,  "CLOSE" }
+        { "LEFT / RIGHT", C_BTN_GRAY,  "PAGE" },
+        { "TRIANGLE",     C_BTN_BLUE,  "SAVE" },
+        { "SQUARE",       C_BTN_RED,   "RESET x2" },
+        { "L / R",        C_BTN_GREEN, "SHOP" },
+        { "O",            C_BTN_GRAY,  "CLOSE" }
+    };
+    static const PcLegend l_stats_apps[] = {
+        { "UP / DOWN", C_BTN_GRAY,  "SELECT" },
+        { "X",         C_BTN_BLUE,  "UPDATE" },
+        { "START",     C_BTN_GREEN, "CLAIM" },
+        { "TRIANGLE",  C_BTN_GREEN, "OWNER" },
+        { "O",         C_BTN_RED,   "CLOSE" }
     };
     static const PcLegend l_picker[] = {
-        { "LEFT / RIGHT", C_BTN_GRAY, "PICK" },
-        { "X",            C_BTN_BLUE, "PLAY!" },
-        { "O",            C_BTN_RED,  "CANCEL" }
+        { "D-PAD", C_BTN_GRAY, "PICK" },
+        { "X",     C_BTN_BLUE, "PLAY!" },
+        { "O",     C_BTN_RED,  "CANCEL" }
     };
     static const PcLegend l_catch[] = {
         { "LEFT / RIGHT", C_BTN_GRAY, "MOVE" },
@@ -435,9 +452,30 @@ static inline void psp_compose(uint32_t *dst, const uint16_t *top_fb, const uint
         { "X / UP", C_BTN_BLUE, "JUMP x2" },
         { "O",      C_BTN_RED,  "QUIT" }
     };
+    static const PcLegend l_memory[] = {
+        { "D-PAD", C_BTN_GRAY, "CARD" },
+        { "X",     C_BTN_BLUE, "FLIP" },
+        { "O",     C_BTN_RED,  "QUIT" }
+    };
+    static const PcLegend l_rhythm[] = {
+        { "X / UP", C_BTN_BLUE, "TAP" },
+        { "O",      C_BTN_RED,  "QUIT" }
+    };
+    static const PcLegend l_rps[] = {
+        { "LEFT / RIGHT", C_BTN_GRAY, "PICK" },
+        { "X",            C_BTN_BLUE, "OK" },
+        { "O",            C_BTN_RED,  "QUIT" }
+    };
     static const PcLegend l_result[] = {
         { "X", C_BTN_BLUE, "AGAIN" },
         { "O", C_BTN_RED,  "DONE" }
+    };
+    static const PcLegend l_name[] = {
+        { "D-PAD", C_BTN_GRAY,  "MOVE" },
+        { "X",     C_BTN_BLUE,  "TYPE" },
+        { "SQUARE", C_BTN_RED,  "DEL" },
+        { "START", C_BTN_GREEN, "OK" },
+        { "O",     C_BTN_GRAY,  "CLOSE" }
     };
     const PcLegend *legend = l_title;
     int legend_n = 1;
@@ -456,7 +494,7 @@ static inline void psp_compose(uint32_t *dst, const uint16_t *top_fb, const uint
     pc_fill(dst, 0, 45, PSP_SCREEN_W, 2, C_GOLD_SH);
 
     pc_text_shadow(dst, 32, 6, "TREVOR PET PSP", C_GOLD, C_INK, 3);
-    pc_text(dst, 33, 32, "MINT TIEUT ATTIC  *  v1.1.0", C_MINT_LT, 1);
+    pc_text(dst, 33, 32, "MINT TIEUT ATTIC  *  v1.4.0 KR", C_MINT_LT, 1);
 
     {
         char buf[40];
@@ -480,13 +518,35 @@ static inline void psp_compose(uint32_t *dst, const uint16_t *top_fb, const uint
         else x = pc_pill(dst, 472, 22, "MUTED", C_PILL_BG, PSP_RGB(120, 40, 40), C_RED);
 
         if (hud->state == ST_PLAY) {
-            if (hud->mg_mode == MG_MODE_JUMP) pc_pill(dst, x - 4, 22, "JUMP!", C_PILL_BG, C_CYAN, C_CYAN);
-            else pc_pill(dst, x - 4, 22, "CATCH!", C_PILL_BG, C_CYAN, C_CYAN);
+            const char *mg = "CATCH!";
+            if (hud->mg_mode == MG_MODE_JUMP) mg = "JUMP!";
+            else if (hud->mg_mode == MG_MODE_MEMORY) mg = "MEMORY!";
+            else if (hud->mg_mode == MG_MODE_RHYTHM) mg = "RHYTHM!";
+            else if (hud->mg_mode == MG_MODE_RPS) mg = "RPS!";
+            x = pc_pill(dst, x - 4, 22, mg, C_PILL_BG, C_CYAN, C_CYAN);
+            if (hud->mg_phase == MG_PHASE_RESULT) pc_pill(dst, x - 4, 22, "RESULT", C_PILL_BG, C_GOLD_DK, C_GOLD);
         } else if (hud->state == ST_ROOM) {
-            if (hud->overlay == PSP_OVL_SHOP) pc_pill(dst, x - 4, 22, "SHOP", C_PILL_BG, C_GOLD_DK, C_GOLD);
-            else if (hud->overlay == PSP_OVL_STATS) pc_pill(dst, x - 4, 22, "STATS", C_PILL_BG, C_GOLD_DK, C_GOLD);
-            else if (hud->overlay == PSP_OVL_PICKER) pc_pill(dst, x - 4, 22, "PLAY!", C_PILL_BG, C_GOLD_DK, C_GOLD);
-            else if (hud->gift_active) pc_pill(dst, x - 4, 22, "GIFT!", C_PILL_BG, PSP_RGB(160, 60, 90), C_PINK);
+            if (hud->overlay == PSP_OVL_SHOP) x = pc_pill(dst, x - 4, 22, "SHOP", C_PILL_BG, C_GOLD_DK, C_GOLD);
+            else if (hud->overlay == PSP_OVL_STATS) {
+                char sbuf[24];
+                sbuf[0] = 0;
+                pc_cat(sbuf, "STATS ");
+                pc_cat_int(sbuf, hud->stats_page + 1);
+                pc_cat(sbuf, "/");
+                pc_cat_int(sbuf, 4);
+                x = pc_pill(dst, x - 4, 22, sbuf, C_PILL_BG, C_GOLD_DK, C_GOLD);
+            } else if (hud->overlay == PSP_OVL_PICKER) x = pc_pill(dst, x - 4, 22, "PLAY!", C_PILL_BG, C_GOLD_DK, C_GOLD);
+            else if (hud->overlay == PSP_OVL_NAME) {
+                if (hud->name_mode == 1) x = pc_pill(dst, x - 4, 22, "OWNER NAME", C_PILL_BG, C_PINK, C_PINK);
+                else x = pc_pill(dst, x - 4, 22, "NAME!", C_PILL_BG, C_PINK, C_PINK);
+            } else if (hud->gift_active) x = pc_pill(dst, x - 4, 22, "GIFT!", C_PILL_BG, PSP_RGB(160, 60, 90), C_PINK);
+            if (hud->overlay == PSP_OVL_NONE && !hud->gift_active && hud->app_unclaimed > 0) {
+                char ibuf[32];
+                ibuf[0] = 0;
+                pc_cat(ibuf, "CLAIM +");
+                pc_cat_comma(ibuf, hud->app_unclaimed);
+                pc_pill(dst, x - 4, 22, ibuf, C_PILL_BG, C_MINT, C_MINT);
+            }
         }
     }
 
@@ -514,20 +574,25 @@ static inline void psp_compose(uint32_t *dst, const uint16_t *top_fb, const uint
         else { legend = l_title; legend_n = 1; }
     } else if (hud->state == ST_PLAY) {
         if (hud->mg_phase == MG_PHASE_RESULT) { legend = l_result; legend_n = 2; }
-        else if (hud->mg_mode == MG_MODE_JUMP) { legend = l_jump; legend_n = 2; }
+        else if (hud->mg_mode == MG_MODE_JUMP) { legend = l_jump; legend_n = (int)(sizeof l_jump / sizeof l_jump[0]); }
+        else if (hud->mg_mode == MG_MODE_MEMORY) { legend = l_memory; legend_n = (int)(sizeof l_memory / sizeof l_memory[0]); }
+        else if (hud->mg_mode == MG_MODE_RHYTHM) { legend = l_rhythm; legend_n = (int)(sizeof l_rhythm / sizeof l_rhythm[0]); }
+        else if (hud->mg_mode == MG_MODE_RPS) { legend = l_rps; legend_n = (int)(sizeof l_rps / sizeof l_rps[0]); }
         else { legend = l_catch; legend_n = 2; }
     } else {
         switch (hud->overlay) {
             case PSP_OVL_SHOP:   legend = l_shop;   legend_n = (int)(sizeof l_shop / sizeof l_shop[0]); break;
-            case PSP_OVL_STATS:  legend = l_stats;  legend_n = (int)(sizeof l_stats / sizeof l_stats[0]); break;
+            case PSP_OVL_STATS:  legend = (hud->stats_page == 3) ? l_stats_apps : l_stats;
+                                 legend_n = (int)(sizeof l_stats / sizeof l_stats[0]); break;
             case PSP_OVL_PICKER: legend = l_picker; legend_n = (int)(sizeof l_picker / sizeof l_picker[0]); break;
+            case PSP_OVL_NAME:   legend = l_name;   legend_n = (int)(sizeof l_name / sizeof l_name[0]); break;
             default:             legend = l_room;   legend_n = (int)(sizeof l_room / sizeof l_room[0]); break;
         }
     }
     pc_legend_row(dst, 232, legend, legend_n);
 
     /* second footer line: version, sound status, save path / toast */
-    pc_text(dst, 10, 255, "TREVOR PET PSP v1.1.0", C_DIM, 1);
+    pc_text(dst, 10, 255, "TREVOR PET PSP v1.4.0", C_DIM, 1);
     {
         const char *snd = hud->sound_on ? "SOUND ON" : "MUTED";
         uint32_t scol = hud->sound_on ? C_MINT : C_RED;

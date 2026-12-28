@@ -8,8 +8,8 @@
  * renders 16-bit signed stereo PCM at 44.1 kHz which main_psp.c feeds to
  * sceAudio from a low-priority audio thread.
  *
- * The SFX_* table below mirrors handle_sfx() in TREVOR PET DS v1.1.0
- * (source/main.c) voice for voice and note for note.
+ * The SFX_* table below mirrors handle_sfx() in TREVOR PET DS v1.4.0
+ * (source/main.c) voice for voice and note for note (31 effects, 7 jingles).
  *
  * Everything here is plain C (no SDK calls) so the host tools can also
  * compile and test it directly.
@@ -100,6 +100,8 @@ static const int16_t j_wake_f[]   = { 523, 784, 1047 };
 static const int16_t j_wake_d[]   = { 6, 6, 20 };
 static const int16_t j_sleep_f[]  = { 784, 659, 523, 392 };
 static const int16_t j_sleep_d[]  = { 10, 10, 10, 30 };
+static const int16_t j_ach_f[]    = { 659, 880, 1175, 1568 };
+static const int16_t j_ach_d[]    = { 6, 6, 6, 20 };
 
 static void synth_init(PspSynth *s, int rate)
 {
@@ -216,6 +218,26 @@ static void synth_trigger(PspSynth *s, int id)
             synth_voice_play(s, 0, 2, 1568, 2093, 82, 10);
             break;
         case SFX_MUTE_ON: synth_voice_play(s, 0, 4, 990, 1480, 80, 10); break;
+        /* v1.3.0 sound effects (same notes as TREVOR PET DS v1.4.0 main.c) */
+        case SFX_FLIP:    synth_voice_play(s, 0, 2, 520, 880, 68, 6); break;
+        case SFX_MATCH:
+            synth_voice_play(s, 1, 4, 1047, 1568, 90, 10);
+            synth_voice_play(s, 0, 2, 1319, 1319, 76, 8);
+            break;
+        case SFX_PERFECT:
+            synth_voice_play(s, 1, 4, 1568, 1760, 96, 8);
+            synth_voice_play(s, 0, 2, 2093, 2093, 78, 6);
+            break;
+        case SFX_GOOD:    synth_voice_play(s, 0, 2, 1047, 1047, 78, 6); break;
+        case SFX_MISS:    synth_voice_play(s, 0, 1, 260, 160, 76, 10); break;
+        case SFX_WIN:
+            synth_voice_play(s, 1, 4, 784, 1568, 92, 12);
+            synth_voice_play(s, 0, 2, 1047, 1319, 82, 10);
+            break;
+        case SFX_LOSE:    synth_voice_play(s, 0, 2, 330, 196, 78, 14); break;
+        case SFX_WEATHER: synth_voice_play(s, 1, 2, 988, 1319, 70, 10); break;
+        case SFX_ACH:     synth_jingle(s, j_ach_f, j_ach_d, 4); break;
+        case SFX_FEVER:   synth_voice_play(s, 1, 4, 1319, 2093, 92, 10); break;
         default: break;
     }
 }

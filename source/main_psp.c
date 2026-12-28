@@ -1,9 +1,10 @@
 /*
- * main_psp.c - TREVOR PET PSP (Sony PSP-1000..3000 / PPSSPP) platform layer
+ * main_psp.c - TREVOR PET PSP v1.4.0 Korean Edition (Sony PSP-1000..3000 / PPSSPP) platform layer
  *
- * The complete game (game.c / gfx.c) is shared with TREVOR PET DS v1.1.0:
- * it renders into two 256x192 RGB555 framebuffers.  This file adds the
- * PSP-specific parts (same verified architecture as DERBY PSP):
+ * The complete game (game.c / gfx.c / font_kr.h) is shared byte-for-byte
+ * with TREVOR PET DS v1.4.0 Korean Edition: it renders into two 256x192
+ * RGB555 framebuffers (Johab Hangul engine, 11,172 syllables).  This file
+ * adds the PSP-specific parts (same verified architecture as DERBY PSP):
  *
  *   - Display : 480x272, 32-bit RGBA8888 VRAM (0xAABBGGRR words), double
  *               buffered at 0x04000000 / +0x88000, frame-paced by
@@ -11,12 +12,17 @@
  *   - Compositor: psp_compositor.h turns the two DS screens into a
  *               widescreen side-by-side layout with mint/gold header/footer.
  *   - Controls: D-pad, analog nub, Cross/O/Square/Triangle, L/R, START,
- *               SELECT (no touchscreen - see map_buttons()).
+ *               SELECT (no touchscreen - see map_buttons(); the PSP-only
+ *               STATS keys live in game.c under #ifdef TREVOR_PSP_PORT).
  *   - Audio   : software PSG synth (psp_audio.h) on a low-priority
  *               sceAudio thread (44.1 kHz stereo, 512-sample buffers).
  *   - Save    : real Memory Stick / PPSSPP save file `trevor_pet.sav`
- *               (TRVP v1, 126 bytes + CRC32) in the EBOOT.PBP folder
- *               (ms0:/PSP/GAME/TREVOR_PET_PSP/), auto + manual save.
+ *               (TRVP v3, 336 bytes + CRC32; legacy v1 126 B / v2 192 B are
+ *               auto-migrated) in the EBOOT.PBP folder
+ *               (ms0:/PSP/GAME/TREVOR_PET_PSP/).  The bytes are the exact
+ *               little-endian TRVP format written by TREVOR PET DS v1.4.0,
+ *               so a DSi SD-card save copy and a PSP/PPSSPP save are 100%
+ *               interchangeable (no wrapper, just copy trevor_pet.sav).
  *   - Exit    : HOME button is handled through the standard exit callback,
  *               the pending progress is saved, the audio channel is
  *               released and sceKernelExitGame() returns to the XMB.
@@ -32,7 +38,7 @@
 #include "psp_compositor.h"
 #include "psp_audio.h"
 
-PSP_MODULE_INFO("TREVOR PET PSP", 0, 1, 0);
+PSP_MODULE_INFO("TREVOR PET PSP", 0, 1, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 
 #define AUDIO_SAMPLES 512                          /* 44.1 kHz stereo chunk (multiple of 64) */
@@ -127,7 +133,7 @@ static int audio_thread(SceSize args, void *argp)
 
 static int save_read_file(Game *g)
 {
-    unsigned char buf[SAVE_FILE_SIZE + 1];
+    unsigned char buf[SAVE_V3_SIZE + 1];
     FILE *f = fopen(SAVE_FILE_NAME, "rb");
     size_t n, extra;
     int ok;
@@ -135,7 +141,11 @@ static int save_read_file(Game *g)
     n = fread(buf, 1, sizeof(buf), f);
     extra = fread(buf, 1, 1, f);
     fclose(f);
-    if (extra != 0 || n != SAVE_FILE_SIZE) return 0;
+    /* Accept the legacy 126-byte v1, the 192-byte v2 and the 336-byte v3 save.
+     * These are the exact same little-endian TRVP bytes TREVOR PET DS v1.4.0
+     * reads and writes (PSP Allegrex and ARM946E-S are both little-endian),
+     * so a trevor_pet.sav copied between DSi and PSP/PPSSPP loads as-is. */
+    if (extra != 0 || (n != SAVE_V1_SIZE && n != SAVE_V2_SIZE && n != SAVE_V3_SIZE)) return 0;
     ok = game_import_save(g, buf, (int)n);
     return ok;
 }
@@ -235,7 +245,8 @@ static void fill_hud(PspHud *hud, const Game *g)
     hud->level = g->level;
     hud->coins = g->coins;
     hud->sound_on = g->sound_on;
-    if (g->show_shop) hud->overlay = PSP_OVL_SHOP;
+    if (g->show_name_menu) hud->overlay = PSP_OVL_NAME;
+    else if (g->show_shop) hud->overlay = PSP_OVL_SHOP;
     else if (g->show_stats) hud->overlay = PSP_OVL_STATS;
     else if (g->show_play_picker) hud->overlay = PSP_OVL_PICKER;
     else hud->overlay = PSP_OVL_NONE;
@@ -245,6 +256,11 @@ static void fill_hud(PspHud *hud, const Game *g)
     hud->mg_phase = g->mg_phase;
     hud->save_loaded = g->save_loaded;
     hud->save_toast_t = g->save_toast_t;
+    hud->stats_page = g->stats_page;
+    hud->name_mode = g->name_mode;
+    hud->app_unclaimed = g->app_unclaimed;
+    hud->secret_form = g->secret_form;
+    hud->sleeping = g->sleeping;
 }
 
 /* --------------------------------------------------------------------- main */
